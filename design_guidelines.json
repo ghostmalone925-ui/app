@@ -1,0 +1,270 @@
+{
+  "project_identity": {
+    "name": "Google Antigravity IDE Clone",
+    "description": "A high-performance, AI-native mobile code editor built with React Native. It features a multi-model AI assistant, agent orchestration, and a seamless developer experience.",
+    "target_audience": "Professional Developers, Power Users, AI Engineers",
+    "design_persona": "E1: The Anti-AI Designer (Mobile Edition)",
+    "core_values": [
+      "Tactical Utility",
+      "High Density Information",
+      "Fluid Gestures",
+      "Deep Focus"
+    ]
+  },
+  "design_philosophy": {
+    "principles": [
+      "Fusion over Imitation: Don't just copy VS Code mobile. Create a mobile-first IDE.",
+      "Thumb-First Design: All primary actions (AI, Save, Run, Terminal) must be reachable with thumbs.",
+      "Content is King: The code and terminal output are the heroes. UI chrome should recede.",
+      "Motion with Meaning: Use slide-overs and bottom sheets to maintain context. No jarring page loads."
+    ],
+    "anti_patterns": [
+      "Hamburger Menus for critical tools (Use Tab Bar or Bottom Sheet)",
+      "White backgrounds in code editors (Default to Dark)",
+      "Tiny tap targets (Minimum 44px for all touchables)"
+    ]
+  },
+  "theme": {
+    "default_mode": "dark",
+    "colors": {
+      "dark": {
+        "background": "#09090b",
+        "surface": "#18181b",
+        "surfaceHighlight": "#27272a",
+        "border": "#3f3f46",
+        "text": "#f4f4f5",
+        "textMuted": "#a1a1aa",
+        "primary": "#3b82f6",
+        "secondary": "#a855f7",
+        "accent": "#22c55e",
+        "error": "#ef4444",
+        "warning": "#eab308",
+        "syntax": {
+          "keyword": "#c678dd",
+          "string": "#98c379",
+          "comment": "#5c6370",
+          "function": "#61afef",
+          "number": "#d19a66"
+        },
+        "terminal": {
+            "background": "#000000",
+            "text": "#00ff00"
+        }
+      },
+      "light": {
+        "background": "#ffffff",
+        "surface": "#f4f4f5",
+        "surfaceHighlight": "#e4e4e7",
+        "border": "#d4d4d8",
+        "text": "#18181b",
+        "textMuted": "#71717a",
+        "primary": "#2563eb",
+        "secondary": "#9333ea",
+        "accent": "#16a34a",
+        "error": "#dc2626",
+        "warning": "#ca8a04",
+        "syntax": {
+          "keyword": "#a626a4",
+          "string": "#50a14f",
+          "comment": "#a0a1a7",
+          "function": "#4078f2",
+          "number": "#986801"
+        },
+        "terminal": {
+            "background": "#f4f4f5",
+            "text": "#18181b"
+        }
+      }
+    }
+  },
+  "typography": {
+    "fonts": {
+      "body": "System",
+      "heading": "System",
+      "code": "SpaceMono"
+    },
+    "sizes": {
+      "xs": 12,
+      "sm": 14,
+      "base": 16,
+      "lg": 18,
+      "xl": 20,
+      "2xl": 24,
+      "3xl": 30
+    },
+    "weights": {
+      "regular": "400",
+      "medium": "500",
+      "bold": "700"
+    }
+  },
+  "layout_system": {
+    "spacing": {
+      "xs": 4,
+      "sm": 8,
+      "md": 16,
+      "lg": 24,
+      "xl": 32,
+      "2xl": 48
+    },
+    "borderRadius": {
+      "sm": 4,
+      "md": 8,
+      "lg": 12,
+      "xl": 16,
+      "full": 9999
+    },
+    "safe_area": "Use react-native-safe-area-context for all screens."
+  },
+  "components": {
+    "Button": {
+      "base": {
+        "height": 48,
+        "borderRadius": 8,
+        "justifyContent": "center",
+        "alignItems": "center",
+        "flexDirection": "row",
+        "paddingHorizontal": 16
+      },
+      "primary": {
+        "backgroundColor": "primary",
+        "text": "white"
+      },
+      "secondary": {
+        "backgroundColor": "surfaceHighlight",
+        "text": "text"
+      },
+      "ghost": {
+        "backgroundColor": "transparent",
+        "text": "primary"
+      }
+    },
+    "Card": {
+      "container": {
+        "backgroundColor": "surface",
+        "borderRadius": 12,
+        "padding": 16,
+        "borderWidth": 1,
+        "borderColor": "border"
+      }
+    },
+    "Input": {
+      "base": {
+        "height": 48,
+        "backgroundColor": "surfaceHighlight",
+        "borderRadius": 8,
+        "paddingHorizontal": 12,
+        "color": "text",
+        "fontSize": 16
+      }
+    },
+    "CodeEditor": {
+      "container": {
+        "flex": 1,
+        "backgroundColor": "background"
+      },
+      "textInput": {
+        "fontFamily": "code",
+        "fontSize": 14,
+        "lineHeight": 20,
+        "color": "text",
+        "padding": 8,
+        "textAlignVertical": "top"
+      },
+      "gutter": {
+        "width": 40,
+        "backgroundColor": "surface",
+        "alignItems": "center",
+        "paddingTop": 8
+      },
+      "gutterText": {
+        "color": "textMuted",
+        "fontSize": 12,
+        "fontFamily": "code",
+        "lineHeight": 20
+      }
+    },
+    "Terminal": {
+      "container": {
+        "backgroundColor": "terminal.background",
+        "padding": 12,
+        "borderTopWidth": 1,
+        "borderColor": "border"
+      },
+      "text": {
+        "fontFamily": "code",
+        "color": "terminal.text",
+        "fontSize": 12
+      }
+    }
+  },
+  "assets": {
+    "icons": {
+      "library": "@expo/vector-icons/Ionicons",
+      "mapping": {
+        "file": "document-text-outline",
+        "folder": "folder-outline",
+        "folderOpen": "folder-open-outline",
+        "settings": "settings-outline",
+        "play": "play",
+        "terminal": "terminal-outline",
+        "close": "close",
+        "menu": "menu",
+        "search": "search",
+        "add": "add",
+        "chat": "chatbubble-ellipses-outline",
+        "ai": "sparkles-outline",
+        "more": "ellipsis-horizontal",
+        "chevronDown": "chevron-down",
+        "chevronRight": "chevron-forward",
+        "check": "checkmark",
+        "copy": "copy-outline",
+        "trash": "trash-outline",
+        "edit": "pencil",
+        "sun": "sunny-outline",
+        "moon": "moon-outline"
+      }
+    }
+  },
+  "implementation_rules": {
+    "react_native": [
+      "Use StyleSheet.create() for all styles. Avoid inline styles for performance.",
+      "Use SafeAreaView or useSafeAreaInsets from react-native-safe-area-context.",
+      "Wrap scrollable content in ScrollView or FlatList.",
+      "Use KeyboardAvoidingView for inputs, especially the code editor and chat.",
+      "Use TouchableOpacity for interactive elements with activeOpacity={0.7}."
+    ],
+    "code_editor_strategy": [
+      "Implement a simplified editor using TextInput.",
+      "For syntax highlighting: Parse the text and render stylized Text nodes if possible, or keep it simple with monochrome for MVP if complex highlighting causes lag.",
+      "The editor must scroll horizontally and vertically."
+    ],
+    "ai_integration": [
+      "AI Chat should be a Modal or a Slide-over view.",
+      "Streaming responses should append text to the chat message in real-time.",
+      "Code blocks in AI responses should be rendered with a monospace font and a copy button."
+    ],
+    "state_management": [
+      "Use React Context for global theme and user preferences.",
+      "Use local state for form inputs and UI toggles."
+    ]
+  },
+  "instructions_to_main_agent": {
+    "step_1": "Set up the Theme Context to handle Dark/Light mode switching.",
+    "step_2": "Create the reusable components: Button, Card, Input, Typography.",
+    "step_3": "Implement the Navigation shell (Tabs + Stack) using expo-router.",
+    "step_4": "Build the File Explorer (Recursive tree view).",
+    "step_5": "Build the Code Editor component (TextInput with line numbers).",
+    "step_6": "Build the AI Agent Chat interface (Bubble layout).",
+    "step_7": "Build the Manager View (Card grid for agents).",
+    "step_8": "Integrate the Terminal view (Bottom sheet or sticky footer).",
+    "step_9": "Polish UI with padding, colors from the palette, and icons."
+  },
+  "universal_guidelines": [
+    "Do not use Tailwind classes. Use the provided style objects.",
+    "Ensure all text is readable against the background.",
+    "Respect the Safe Area on iPhone (Notch/Dynamic Island).",
+    "Use distinct colors for different AI models (GPT vs Claude vs Gemini).",
+    "Add 'data-testid' to all interactive elements for testing."
+  ]
+}
