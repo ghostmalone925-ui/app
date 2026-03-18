@@ -1,55 +1,89 @@
-# Antigravity IDE Clone - PRD
+# Antigravity IDE Clone - PRD v2.0
 
 ## Overview
-A mobile clone of Google's Antigravity IDE - an AI-powered integrated development environment built with React Native (Expo) and FastAPI.
+A comprehensive mobile clone of Google's Antigravity IDE — an AI-powered integrated development environment built with React Native (Expo) and FastAPI.
 
 ## Core Features
 
-### 1. Code Editor
-- Monospace font code editing with line numbers
-- File tab system (open, switch, close)
-- File path and language display
-- Save indicator for unsaved changes
-- Multi-language support (JS, TS, Python, HTML, CSS, JSON, Markdown, etc.)
+### 1. Code Editor with Syntax Highlighting
+- Real-time syntax highlighting: keywords (purple), strings (green), comments (gray), numbers (orange), functions (blue)
+- Monospace font with line numbers
+- Multi-language support: JavaScript, TypeScript, Python, HTML, CSS, JSON, Markdown, Ruby, Go, Rust, etc.
+- Breadcrumbs navigation showing file path (e.g. `src > App.js`)
+- Language badge indicator
+- File tab system with open/close/switch
 
-### 2. File Explorer
-- Tree-view project navigation
-- Folder expand/collapse
-- File creation and deletion
-- Multi-project support with project switching
-- Seed demo project with sample files
+### 2. Search & Replace
+- In-editor search with live match count
+- Replace one or replace all
+- Integrated into toolbar
 
-### 3. AI Agent Chat
-- Multi-model support: GPT-5.2, Gemini 3 Flash, Claude Sonnet 4.5
+### 3. Command Palette
+- Quick file search by name
+- Categorized actions: FILES, ACTIONS, NAVIGATION
+- Actions: Toggle theme, toggle terminal, new file, save, run, search
+- Fuzzy search across all items
+
+### 4. File Explorer
+- Hierarchical tree view with nested folders
+- Expand/collapse folders
+- File type icons
+- Multi-project support with tabs
+- Create new files and projects
+
+### 5. AI Agent Chat (Multi-Model)
+- GPT-5.2, Gemini 3 Flash, Claude Sonnet 4.5
 - Model selector badge with color-coded indicators
-- Quick suggestion buttons (Explain code, Find bugs, Add tests, Refactor)
-- Chat history persistence in MongoDB
+- Code block rendering with Copy + Apply to Editor buttons
+- Quick suggestion chips (Explain, Find bugs, Add tests, Refactor, Optimize, Add comments)
 - File context awareness (sends current file to AI)
+- Clear chat history
 
-### 4. Manager View (Agent Orchestration)
-- Spawn AI agents with custom names and tasks
-- Agent status tracking (idle, running, completed, error)
+### 6. Interactive Terminal
+- macOS-style terminal with red/yellow/green dots
+- Command output display with color-coded messages
+- Interactive command input with `$` prompt
+- Built-in commands: ls, pwd, date, echo, help, clear
+- Code execution output display
+
+### 7. Code Execution Simulation
+- AI-powered code output prediction via GPT-5.2
+- Run button in toolbar triggers execution
+- Output appears in terminal
+- Multi-language support
+
+### 8. Manager View (Agent Orchestration)
+- Spawn autonomous AI agents with custom names and tasks
+- Agent status tracking (idle, running, completed, error) with color-coded dots
 - Progress bar for running agents
-- Agent output display
+- Expandable agent output view
 - Run/Delete agent controls
+- Agents/Artifacts tab toggle
 
-### 5. Terminal
-- Console output view
-- Toggle show/hide
-- Displays save operations and system messages
+### 9. Artifacts Gallery
+- Auto-generated artifacts from agent runs
+- Type badges (plan, code, image)
+- Content viewer with scroll
+- Comment/feedback system on artifacts (Google Docs-style)
 
-### 6. Settings
-- Dark/Light theme toggle
+### 10. Dark/Light Theme
+- Full dark theme (default) — deep black zinc palette
+- Full light theme
+- Toggle in Settings
+- Consistent across all screens
+
+### 11. Settings
+- Theme toggle (Dark/Light)
 - Default AI model selection
 - Editor configuration display
+- Keyboard shortcuts reference
 - About section
 
 ## Tech Stack
-- **Frontend**: React Native (Expo SDK 54), expo-router
-- **Backend**: FastAPI, Motor (async MongoDB)
+- **Frontend**: React Native (Expo SDK 54), expo-router, react-native-safe-area-context
+- **Backend**: FastAPI, Motor (async MongoDB), emergentintegrations
 - **Database**: MongoDB
-- **AI**: emergentintegrations (GPT-5.2, Gemini 3 Flash, Claude Sonnet 4.5)
-- **Auth**: None (future enhancement)
+- **AI**: GPT-5.2, Gemini 3 Flash, Claude Sonnet 4.5 via Emergent LLM Key
 
 ## API Endpoints
 | Method | Endpoint | Description |
@@ -63,6 +97,8 @@ A mobile clone of Google's Antigravity IDE - an AI-powered integrated developmen
 | POST | /api/files | Create file |
 | PUT | /api/files/{id} | Update file |
 | DELETE | /api/files/{id} | Delete file |
+| POST | /api/search | Search across project files |
+| POST | /api/execute | AI-simulated code execution |
 | POST | /api/chat | Send AI chat message |
 | GET | /api/chat/{session_id} | Get chat history |
 | DELETE | /api/chat/{session_id} | Clear chat |
@@ -72,11 +108,14 @@ A mobile clone of Google's Antigravity IDE - an AI-powered integrated developmen
 | DELETE | /api/agents/{id} | Delete agent |
 | GET | /api/artifacts | List artifacts |
 | POST | /api/artifacts | Create artifact |
+| DELETE | /api/artifacts/{id} | Delete artifact |
+| POST | /api/artifacts/{id}/comments | Add comment to artifact |
 
 ## Future Enhancements
-- Syntax highlighting overlay for real-time coloring
-- Collaborative editing (websockets)
-- Git integration
-- Plugin marketplace
-- Code execution sandbox
+- **Monetization**: Pro tier with unlimited AI queries, advanced agents, team collaboration
+- Real-time collaborative editing via WebSockets
+- Git integration with diff viewer
+- Plugin/extension marketplace
+- Code execution sandbox (actual execution)
 - Voice-to-code with Whisper
+- Export/share projects
