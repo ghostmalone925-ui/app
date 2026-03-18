@@ -91,7 +91,7 @@ class TestFiles:
     """File API tests"""
     
     def test_get_files_returns_seeded_files(self, base_url, api_client):
-        """Test GET /api/files/{project_id} returns seeded files"""
+        """Test GET /api/files/{project_id} returns seeded files including subfolders (v2.0)"""
         if not hasattr(pytest, 'demo_project_id'):
             pytest.skip("Demo project ID not available")
         
@@ -103,10 +103,20 @@ class TestFiles:
         assert isinstance(files, list)
         assert len(files) > 0, "No files found for Demo Project"
         
-        # Check for expected seed files
+        # Check for expected seed files (v2.0 enhanced)
         file_names = [f["name"] for f in files]
         assert "README.md" in file_names, "README.md not found in seeded files"
         assert "App.js" in file_names, "App.js not found in seeded files"
+        assert "Header.jsx" in file_names, "Header.jsx (v2.0 file) not found in seeded files"
+        assert "config.json" in file_names, "config.json (v2.0 file) not found in seeded files"
+        assert "utils.py" in file_names, "utils.py not found in seeded files"
+        
+        # Check for folders including components subfolder (v2.0)
+        folders = [f for f in files if f["is_folder"]]
+        folder_names = [f["name"] for f in folders]
+        assert "src" in folder_names, "src folder not found"
+        assert "components" in folder_names, "components folder (v2.0) not found"
+        assert "styles" in folder_names, "styles folder not found"
         
         # Verify file structure
         sample_file = files[0]
@@ -117,7 +127,19 @@ class TestFiles:
         assert "language" in sample_file
         assert "is_folder" in sample_file
         
-        print(f"✓ Found {len(files)} files for Demo Project")
+        # Verify components subfolder has correct parent_path
+        components_folder = next((f for f in files if f["name"] == "components" and f["is_folder"]), None)
+        if components_folder:
+            assert components_folder["parent_path"] == "/src", "components folder should be under /src"
+            assert components_folder["path"] == "/src/components", "components path incorrect"
+        
+        # Verify Header.jsx is in components folder
+        header_file = next((f for f in files if f["name"] == "Header.jsx"), None)
+        if header_file:
+            assert header_file["parent_path"] == "/src/components", "Header.jsx should be in components folder"
+            assert header_file["language"] == "javascript", "Header.jsx language should be javascript"
+        
+        print(f"✓ Found {len(files)} files for Demo Project (including {len(folders)} folders with subfolders)")
     
     def test_create_file(self, base_url, api_client):
         """Test POST /api/files creates a new file"""
@@ -241,6 +263,105 @@ class TestChat:
         print(f"✓ Retrieved {len(messages)} messages from chat history")
 
 
+class TestSearch:
+    """File search tests (NEW v2.0 feature)"""
+    
+    def test_search_files(self, base_url, api_client):
+        """Test POST /api/search searches across project files"""
+        if not hasattr(pytest, 'demo_project_id'):
+            pytest.skip("Demo project ID not available")
+        
+        search_request = {
+            "project_id": pytest.demo_project_id,
+            "query": "import",
+            "is_regex": False
+        }
+        
+        response = api_client.post(f"{base_url}/api/search", json=search_request)
+        assert response.status_code == 200, f"Search failed with status {response.status_code}"
+        
+        data = response.json()
+        assert "results" in data
+        assert "total_matches" in data
+        assert isinstance(data["results"], list)
+        
+        # Verify search results structure
+        if len(data["results"]) > 0:
+            result = data["results"][0]
+            assert "file_id" in result
+            assert "file_name" in result
+            assert "file_path" in result
+            assert "matches" in result
+            assert isinstance(result["matches"], list)
+            if len(result["matches"]) > 0:
+                match = result["matches"][0]
+                assert "line" in match
+                assert "text" in match
+        
+        print(f"✓ Search found {data['total_matches']} matches across {len(data['results'])} files")
+    
+    def test_search_files_regex(self, base_url, api_client):
+        """Test POST /api/search with regex search"""
+        if not hasattr(pytest, 'demo_project_id'):
+            pytest.skip("Demo project ID not available")
+        
+        search_request = {
+            "project_id": pytest.demo_project_id,
+            "query": r"function\s+\w+",
+            "is_regex": True
+        }
+        
+        response = api_client.post(f"{base_url}/api/search", json=search_request)
+        assert response.status_code == 200, f"Regex search failed with status {response.status_code}"
+        
+        data = response.json()
+        assert "results" in data
+        assert "total_matches" in data
+        
+        print(f"✓ Regex search found {data['total_matches']} matches")
+
+
+class TestCodeExecution:
+    """Code execution tests (NEW v2.0 feature)"""
+    
+    def test_execute_python_code(self, base_url, api_client):
+        """Test POST /api/execute simulates Python code execution via AI"""
+        execute_request = {
+            "code": "print('Hello, Antigravity!')\nprint(2 + 2)",
+            "language": "python"
+        }
+        
+        print("Executing code via AI (may take 3-5 seconds)...")
+        response = api_client.post(f"{base_url}/api/execute", json=execute_request, timeout=30)
+        assert response.status_code == 200, f"Execute failed with status {response.status_code}"
+        
+        data = response.json()
+        assert "output" in data
+        assert "status" in data
+        assert "language" in data
+        assert data["language"] == "python"
+        assert len(data["output"]) > 0, "Empty output from code execution"
+        
+        print(f"✓ Code execution returned: {data['output'][:100]}...")
+    
+    def test_execute_javascript_code(self, base_url, api_client):
+        """Test POST /api/execute with JavaScript code"""
+        execute_request = {
+            "code": "console.log('Hello'); console.log(5 * 10);",
+            "language": "javascript"
+        }
+        
+        print("Executing JavaScript via AI (may take 3-5 seconds)...")
+        response = api_client.post(f"{base_url}/api/execute", json=execute_request, timeout=30)
+        assert response.status_code == 200, f"Execute failed with status {response.status_code}"
+        
+        data = response.json()
+        assert "output" in data
+        assert data["language"] == "javascript"
+        
+        print(f"✓ JavaScript execution returned: {data['output'][:100]}...")
+
+
 class TestAgents:
     """Agent API tests"""
     
@@ -299,6 +420,9 @@ class TestAgents:
         assert "output" in result
         assert len(result["output"]) > 0, "Agent produced no output"
         
+        # Agent run creates artifact - store for artifact tests
+        pytest.test_artifact_agent_id = agent_id
+        
         print(f"✓ Agent completed with output: {result['output'][:100]}...")
     
     def test_delete_agent(self, base_url, api_client):
@@ -317,3 +441,58 @@ class TestAgents:
         assert deleted_agent is None, "Agent still exists after deletion"
         
         print(f"✓ Deleted agent: {agent_id}")
+
+
+class TestArtifacts:
+    """Artifact API tests (NEW v2.0 feature - artifact comments)"""
+    
+    def test_get_artifacts(self, base_url, api_client):
+        """Test GET /api/artifacts returns artifact list"""
+        response = api_client.get(f"{base_url}/api/artifacts")
+        assert response.status_code == 200, f"Get artifacts failed with status {response.status_code}"
+        
+        artifacts = response.json()
+        assert isinstance(artifacts, list)
+        
+        # If agent ran, there should be at least one artifact
+        if hasattr(pytest, 'test_artifact_agent_id'):
+            agent_artifacts = [a for a in artifacts if a.get("agent_id") == pytest.test_artifact_agent_id]
+            if len(agent_artifacts) > 0:
+                pytest.test_artifact_id = agent_artifacts[0]["id"]
+                print(f"✓ Found {len(agent_artifacts)} artifact(s) for test agent")
+        
+        print(f"✓ Retrieved {len(artifacts)} total artifacts")
+    
+    def test_add_artifact_comment(self, base_url, api_client):
+        """Test POST /api/artifacts/{id}/comments adds comment to artifact (NEW v2.0)"""
+        if not hasattr(pytest, 'test_artifact_id'):
+            pytest.skip("No test artifact available")
+        
+        artifact_id = pytest.test_artifact_id
+        comment_data = {
+            "text": "This is a great output! Well done.",
+            "author": "Test User"
+        }
+        
+        response = api_client.post(f"{base_url}/api/artifacts/{artifact_id}/comments", json=comment_data)
+        assert response.status_code == 200, f"Add comment failed with status {response.status_code}"
+        
+        comment = response.json()
+        assert "id" in comment
+        assert comment["text"] == comment_data["text"]
+        assert comment["author"] == comment_data["author"]
+        assert "created_at" in comment
+        
+        # Verify comment was added to artifact
+        get_response = api_client.get(f"{base_url}/api/artifacts")
+        artifacts = get_response.json()
+        artifact = next((a for a in artifacts if a["id"] == artifact_id), None)
+        assert artifact is not None
+        assert "comments" in artifact
+        assert len(artifact["comments"]) > 0, "Comment not found in artifact"
+        
+        added_comment = next((c for c in artifact["comments"] if c["id"] == comment["id"]), None)
+        assert added_comment is not None, "Comment not persisted in artifact"
+        assert added_comment["text"] == comment_data["text"]
+        
+        print(f"✓ Added comment to artifact: {artifact_id}")

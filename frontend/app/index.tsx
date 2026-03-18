@@ -1,25 +1,21 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput,
-  ActivityIndicator, Modal, Alert, KeyboardAvoidingView, Platform,
-  Dimensions,
+  ActivityIndicator, Modal, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
 import * as api from '../utils/api';
-import { detectLanguage, KEYWORDS } from '../utils/languages';
+import { detectLanguage } from '../utils/languages';
+import { FileItem, ProjectItem, ChatMsg, AgentItem, ArtifactItem, ModelOption, MODELS } from '../utils/types';
+import CodeEditorView from '../components/CodeEditorView';
+import AgentChatView from '../components/AgentChatView';
+import ManagerView from '../components/ManagerView';
+import SettingsView from '../components/SettingsView';
+import CommandPalette from '../components/CommandPalette';
 
 type TabType = 'editor' | 'agent' | 'manager' | 'settings';
-type FileItem = {
-  id: string; project_id: string; name: string; path: string;
-  content: string; language: string; is_folder: boolean; parent_path: string;
-};
-type ProjectItem = { id: string; name: string; description: string; created_at: string };
-type ChatMsg = { id: string; role: string; content: string; model_provider: string; model_name: string };
-type AgentItem = { id: string; name: string; task: string; status: string; progress: number; output: string; model_provider: string; model_name: string };
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export default function Index() {
   const { colors, mode, toggleTheme } = useTheme();
@@ -32,30 +28,29 @@ export default function Index() {
   const [editorContent, setEditorContent] = useState('');
   const [showExplorer, setShowExplorer] = useState(true);
   const [showTerminal, setShowTerminal] = useState(false);
-  const [terminalOutput, setTerminalOutput] = useState<string[]>(['$ Welcome to Antigravity Terminal', '$ Type commands or run your code...']);
+  const [terminalOutput, setTerminalOutput] = useState<string[]>(['$ Welcome to Antigravity Terminal v2.0', '$ Ready for commands...']);
+  const [terminalInput, setTerminalInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMsg[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
-  const [selectedModel, setSelectedModel] = useState({ provider: 'openai', name: 'GPT-5.2', model: 'gpt-5.2' });
+  const [selectedModel, setSelectedModel] = useState<ModelOption>(MODELS[0]);
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [sessionId] = useState(() => `session-${Date.now()}`);
   const [agents, setAgents] = useState<AgentItem[]>([]);
-  const [showNewAgent, setShowNewAgent] = useState(false);
-  const [newAgentName, setNewAgentName] = useState('');
-  const [newAgentTask, setNewAgentTask] = useState('');
+  const [artifacts, setArtifacts] = useState<ArtifactItem[]>([]);
   const [showNewProject, setShowNewProject] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
   const [showNewFile, setShowNewFile] = useState(false);
   const [newFileName, setNewFileName] = useState('');
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [hasUnsaved, setHasUnsaved] = useState(false);
-
-  const MODELS = [
-    { provider: 'openai', name: 'GPT-5.2', model: 'gpt-5.2', color: '#10a37f' },
-    { provider: 'gemini', name: 'Gemini 3 Flash', model: 'gemini-3-flash-preview', color: '#4285f4' },
-    { provider: 'anthropic', name: 'Claude Sonnet', model: 'claude-sonnet-4-5-20250929', color: '#d97706' },
-  ];
+  const [showPalette, setShowPalette] = useState(false);
+  const [searchVisible, setSearchVisible] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [searchMatchCount, setSearchMatchCount] = useState(0);
+  const [managerLoading, setManagerLoading] = useState(false);
 
   useEffect(() => { loadProjects(); }, []);
 
@@ -76,8 +71,7 @@ export default function Index() {
     try {
       const f = await api.getFiles(projectId);
       setFiles(f);
-      const allFolders = f.filter((x: FileItem) => x.is_folder).map((x: FileItem) => x.path);
-      setExpandedFolders(new Set(allFolders));
+      setExpandedFolders(new Set(f.filter((x: FileItem) => x.is_folder).map((x: FileItem) => x.path)));
     } catch (e) { console.error(e); }
   };
 
@@ -90,26 +84,25 @@ export default function Index() {
       });
       return;
     }
-    if (!openFiles.find(f => f.id === file.id)) {
-      setOpenFiles([...openFiles, file]);
-    }
+    if (!openFiles.find(f => f.id === file.id)) setOpenFiles([...openFiles, file]);
     setActiveFile(file);
     setEditorContent(file.content);
     setHasUnsaved(false);
     setShowExplorer(false);
   };
 
+  const selectOpenFile = (file: FileItem) => {
+    setActiveFile(file);
+    setEditorContent(file.content);
+    setHasUnsaved(false);
+  };
+
   const closeFile = (fileId: string) => {
     const remaining = openFiles.filter(f => f.id !== fileId);
     setOpenFiles(remaining);
     if (activeFile?.id === fileId) {
-      if (remaining.length > 0) {
-        setActiveFile(remaining[remaining.length - 1]);
-        setEditorContent(remaining[remaining.length - 1].content);
-      } else {
-        setActiveFile(null);
-        setEditorContent('');
-      }
+      if (remaining.length > 0) { selectOpenFile(remaining[remaining.length - 1]); }
+      else { setActiveFile(null); setEditorContent(''); }
       setHasUnsaved(false);
     }
   };
@@ -123,27 +116,49 @@ export default function Index() {
       setOpenFiles(openFiles.map(f => f.id === updated.id ? updated : f));
       setFiles(files.map(f => f.id === updated.id ? updated : f));
       setHasUnsaved(false);
-      setTerminalOutput(prev => [...prev, `$ Saved ${activeFile.name}`]);
+      addTerminalLine(`$ Saved ${activeFile.name} ✓`);
     } catch (e) { console.error(e); }
+  };
+
+  const addTerminalLine = (line: string) => setTerminalOutput(prev => [...prev, line]);
+
+  const runCode = async () => {
+    if (!activeFile || !editorContent.trim()) return;
+    setShowTerminal(true);
+    addTerminalLine(`\n$ Running ${activeFile.name}...`);
+    try {
+      const res = await api.executeCode(editorContent, activeFile.language);
+      addTerminalLine(`${res.output}`);
+      addTerminalLine(res.status === 'success' ? '$ Process exited with code 0' : '$ Process exited with error');
+    } catch (e: any) {
+      addTerminalLine(`$ Error: ${e.message}`);
+    }
+  };
+
+  const handleTerminalCommand = () => {
+    if (!terminalInput.trim()) return;
+    addTerminalLine(`$ ${terminalInput}`);
+    const cmd = terminalInput.trim().toLowerCase();
+    if (cmd === 'clear') { setTerminalOutput([]); }
+    else if (cmd === 'help') { addTerminalLine('Commands: clear, help, ls, pwd, date, echo <msg>'); }
+    else if (cmd === 'ls') { addTerminalLine(files.filter(f => !f.is_folder).map(f => f.name).join('  ')); }
+    else if (cmd === 'pwd') { addTerminalLine(activeProject?.name || '/'); }
+    else if (cmd === 'date') { addTerminalLine(new Date().toLocaleString()); }
+    else if (cmd.startsWith('echo ')) { addTerminalLine(cmd.slice(5)); }
+    else { addTerminalLine(`command not found: ${cmd}`); }
+    setTerminalInput('');
   };
 
   const createNewFile = async () => {
     if (!newFileName || !activeProject) return;
     try {
-      const lang = detectLanguage(newFileName);
       const f = await api.createFile({
-        project_id: activeProject.id,
-        name: newFileName,
-        path: `/${newFileName}`,
-        content: '',
-        language: lang,
-        is_folder: false,
-        parent_path: '',
+        project_id: activeProject.id, name: newFileName, path: `/${newFileName}`,
+        content: '', language: detectLanguage(newFileName), is_folder: false, parent_path: '',
       });
       setFiles([...files, f]);
       openFile(f);
-      setShowNewFile(false);
-      setNewFileName('');
+      setShowNewFile(false); setNewFileName('');
     } catch (e) { console.error(e); }
   };
 
@@ -152,16 +167,37 @@ export default function Index() {
     try {
       const p = await api.createProject(newProjectName, '');
       setProjects([...projects, p]);
-      setActiveProject(p);
-      setFiles([]);
-      setOpenFiles([]);
-      setActiveFile(null);
-      setEditorContent('');
-      setShowNewProject(false);
-      setNewProjectName('');
+      setActiveProject(p); setFiles([]); setOpenFiles([]); setActiveFile(null);
+      setEditorContent(''); setShowNewProject(false); setNewProjectName('');
     } catch (e) { console.error(e); }
   };
 
+  // Search
+  useEffect(() => {
+    if (searchQuery && editorContent) {
+      const matches = editorContent.toLowerCase().split(searchQuery.toLowerCase()).length - 1;
+      setSearchMatchCount(matches);
+    } else { setSearchMatchCount(0); }
+  }, [searchQuery, editorContent]);
+
+  const replaceOne = () => {
+    if (!searchQuery) return;
+    const idx = editorContent.indexOf(searchQuery);
+    if (idx >= 0) {
+      const newContent = editorContent.slice(0, idx) + replaceText + editorContent.slice(idx + searchQuery.length);
+      setEditorContent(newContent);
+      setHasUnsaved(true);
+    }
+  };
+
+  const replaceAll = () => {
+    if (!searchQuery) return;
+    const newContent = editorContent.split(searchQuery).join(replaceText);
+    setEditorContent(newContent);
+    setHasUnsaved(true);
+  };
+
+  // Chat
   const sendMessage = async () => {
     if (!chatInput.trim() || chatLoading) return;
     const msg = chatInput.trim();
@@ -170,11 +206,8 @@ export default function Index() {
     setChatLoading(true);
     try {
       const res = await api.sendChat({
-        message: msg,
-        model_provider: selectedModel.provider,
-        model_name: selectedModel.model,
-        session_id: sessionId,
-        project_id: activeProject?.id || '',
+        message: msg, model_provider: selectedModel.provider, model_name: selectedModel.model,
+        session_id: sessionId, project_id: activeProject?.id || '',
         file_context: activeFile ? editorContent : undefined,
       });
       setChatMessages(prev => [...prev, { id: `ai-${Date.now()}`, role: 'assistant', content: res.response, model_provider: res.model_provider, model_name: res.model_name }]);
@@ -183,733 +216,348 @@ export default function Index() {
     } finally { setChatLoading(false); }
   };
 
+  const applyCodeToEditor = (code: string) => {
+    if (activeFile) {
+      setEditorContent(code);
+      setHasUnsaved(true);
+      setActiveTab('editor');
+      addTerminalLine(`$ Applied AI code to ${activeFile.name}`);
+    }
+  };
+
+  const clearChatHistory = async () => {
+    setChatMessages([]);
+    try { await api.clearChat(sessionId); } catch (e) { console.error(e); }
+  };
+
+  // Agents
   const loadAgents = async () => {
     try {
-      const a = await api.getAgents();
-      setAgents(a);
+      const [a, art] = await Promise.all([api.getAgents(), api.getArtifacts()]);
+      setAgents(a); setArtifacts(art);
     } catch (e) { console.error(e); }
   };
 
-  const createNewAgent = async () => {
-    if (!newAgentName || !newAgentTask) return;
+  const createAgent = async (name: string, task: string) => {
     try {
       const a = await api.createAgent({
-        name: newAgentName, task: newAgentTask,
-        model_provider: selectedModel.provider, model_name: selectedModel.model,
-        project_id: activeProject?.id || '',
+        name, task, model_provider: selectedModel.provider,
+        model_name: selectedModel.model, project_id: activeProject?.id || '',
       });
-      setAgents([...agents, a]);
-      setShowNewAgent(false);
-      setNewAgentName('');
-      setNewAgentTask('');
+      setAgents(prev => [...prev, a]);
     } catch (e) { console.error(e); }
   };
 
-  const executeAgent = async (agentId: string) => {
+  const runAgent = async (id: string) => {
+    setAgents(prev => prev.map(a => a.id === id ? { ...a, status: 'running', progress: 10 } : a));
     try {
-      setAgents(prev => prev.map(a => a.id === agentId ? { ...a, status: 'running', progress: 10 } : a));
-      const res = await api.runAgent(agentId);
-      setAgents(prev => prev.map(a => a.id === agentId ? { ...a, status: 'completed', progress: 100, output: res.output } : a));
+      const res = await api.runAgent(id);
+      setAgents(prev => prev.map(a => a.id === id ? { ...a, status: 'completed', progress: 100, output: res.output } : a));
+      loadAgents(); // refresh artifacts
     } catch (e: any) {
-      setAgents(prev => prev.map(a => a.id === agentId ? { ...a, status: 'error', output: e.message } : a));
+      setAgents(prev => prev.map(a => a.id === id ? { ...a, status: 'error', output: e.message } : a));
     }
+  };
+
+  const deleteAgent = async (id: string) => {
+    await api.deleteAgent(id);
+    setAgents(prev => prev.filter(a => a.id !== id));
+    setArtifacts(prev => prev.filter(a => a.agent_id !== id));
+  };
+
+  const addComment = async (artifactId: string, text: string) => {
+    try {
+      const comment = await api.addComment(artifactId, text);
+      setArtifacts(prev => prev.map(a =>
+        a.id === artifactId ? { ...a, comments: [...(a.comments || []), comment] } : a
+      ));
+    } catch (e) { console.error(e); }
   };
 
   useEffect(() => { if (activeTab === 'manager') loadAgents(); }, [activeTab]);
 
-  // ==================== RENDER HELPERS ====================
+  // Command Palette actions
+  const handlePaletteAction = (action: string) => {
+    switch (action) {
+      case 'toggle-theme': toggleTheme(); break;
+      case 'toggle-terminal': setShowTerminal(!showTerminal); break;
+      case 'toggle-explorer': setShowExplorer(!showExplorer); break;
+      case 'new-file': setShowNewFile(true); break;
+      case 'save-file': saveFile(); break;
+      case 'run-code': runCode(); break;
+      case 'search-files': setSearchVisible(true); setActiveTab('editor'); break;
+      case 'tab-editor': setActiveTab('editor'); break;
+      case 'tab-agent': setActiveTab('agent'); break;
+      case 'tab-manager': setActiveTab('manager'); break;
+      case 'tab-settings': setActiveTab('settings'); break;
+    }
+  };
 
+  // File tree render
   const renderFileTree = (parentPath: string = '', depth: number = 0) => {
     const items = files.filter(f => f.parent_path === parentPath);
     const folders = items.filter(f => f.is_folder).sort((a, b) => a.name.localeCompare(b.name));
     const fileItems = items.filter(f => !f.is_folder).sort((a, b) => a.name.localeCompare(b.name));
     return [...folders, ...fileItems].map(item => (
       <View key={item.id}>
-        <TouchableOpacity
-          testID={`file-item-${item.name}`}
-          style={[styles.fileItem, { paddingLeft: 12 + depth * 16 }, activeFile?.id === item.id && { backgroundColor: colors.surfaceHighlight }]}
-          onPress={() => openFile(item)}
-        >
-          <Ionicons
-            name={item.is_folder ? (expandedFolders.has(item.path) ? 'folder-open' : 'folder') : 'document-text-outline'}
-            size={16}
-            color={item.is_folder ? colors.warning : colors.textMuted}
-          />
-          <Text style={[styles.fileName, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
+        <TouchableOpacity testID={`file-item-${item.name}`}
+          style={[s.fileItem, { paddingLeft: 12 + depth * 16 }, activeFile?.id === item.id && { backgroundColor: colors.surfaceHighlight }]}
+          onPress={() => openFile(item)}>
+          <Ionicons name={item.is_folder ? (expandedFolders.has(item.path) ? 'folder-open' : 'folder') : 'document-text-outline'}
+            size={15} color={item.is_folder ? colors.warning : colors.textMuted} />
+          <Text style={[s.fileName, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
         </TouchableOpacity>
         {item.is_folder && expandedFolders.has(item.path) && renderFileTree(item.path, depth + 1)}
       </View>
     ));
   };
 
-  const renderLineNumbers = () => {
-    const lines = editorContent.split('\n');
-    return lines.map((_, i) => (
-      <Text key={i} style={[styles.lineNumber, { color: colors.textMuted }]}>{i + 1}</Text>
-    ));
-  };
-
-  const renderSyntaxLine = (line: string, lang: string) => {
-    const kw = KEYWORDS[lang] || [];
-    if (!kw.length) return <Text style={{ color: colors.text }}>{line || ' '}</Text>;
-
-    const parts: { text: string; color: string }[] = [];
-    let remaining = line;
-
-    // Simple tokenizer
-    while (remaining.length > 0) {
-      // Comments
-      if (remaining.startsWith('//') || remaining.startsWith('#')) {
-        parts.push({ text: remaining, color: colors.comment });
-        remaining = '';
-        break;
-      }
-      // Strings
-      const strMatch = remaining.match(/^(["'`])(?:(?!\1).)*\1/);
-      if (strMatch) {
-        parts.push({ text: strMatch[0], color: colors.string });
-        remaining = remaining.slice(strMatch[0].length);
-        continue;
-      }
-      // Numbers
-      const numMatch = remaining.match(/^\b\d+\.?\d*\b/);
-      if (numMatch) {
-        parts.push({ text: numMatch[0], color: colors.number });
-        remaining = remaining.slice(numMatch[0].length);
-        continue;
-      }
-      // Keywords
-      const wordMatch = remaining.match(/^\b[a-zA-Z_]\w*\b/);
-      if (wordMatch) {
-        const word = wordMatch[0];
-        if (kw.includes(word)) {
-          parts.push({ text: word, color: colors.keyword });
-        } else if (remaining.slice(word.length).trimStart().startsWith('(')) {
-          parts.push({ text: word, color: colors.fnColor });
-        } else {
-          parts.push({ text: word, color: colors.text });
-        }
-        remaining = remaining.slice(word.length);
-        continue;
-      }
-      // Other chars
-      parts.push({ text: remaining[0], color: colors.text });
-      remaining = remaining.slice(1);
-    }
-
-    if (parts.length === 0) return <Text style={{ color: colors.text }}>{' '}</Text>;
-
-    return (
-      <Text>
-        {parts.map((p, i) => (
-          <Text key={i} style={{ color: p.color }}>{p.text}</Text>
-        ))}
-      </Text>
-    );
-  };
-
-  const getModelColor = (provider: string) => {
-    const m = MODELS.find(x => x.provider === provider);
-    return m?.color || colors.primary;
-  };
-
-  // ==================== EDITOR TAB ====================
-
-  const renderEditor = () => (
-    <View style={[styles.flex1, { backgroundColor: colors.background }]}>
-      {/* Top Bar */}
-      <View style={[styles.topBar, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <TouchableOpacity testID="toggle-explorer-btn" onPress={() => setShowExplorer(!showExplorer)} style={styles.topBarBtn}>
-          <Ionicons name="menu" size={22} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.topBarTitle, { color: colors.text }]} numberOfLines={1}>
-          {activeProject?.name || 'Antigravity'}
-        </Text>
-        <View style={styles.topBarRight}>
-          {hasUnsaved && (
-            <TouchableOpacity testID="save-file-btn" onPress={saveFile} style={styles.topBarBtn}>
-              <Ionicons name="save-outline" size={20} color={colors.accent} />
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity testID="toggle-terminal-btn" onPress={() => setShowTerminal(!showTerminal)} style={styles.topBarBtn}>
-            <Ionicons name="terminal-outline" size={20} color={colors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity testID="new-file-btn" onPress={() => setShowNewFile(true)} style={styles.topBarBtn}>
-            <Ionicons name="add" size={22} color={colors.text} />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      <View style={styles.flex1}>
-        {/* Explorer Panel */}
-        {showExplorer && (
-          <View style={[styles.explorerPanel, { backgroundColor: colors.surface, borderRightColor: colors.border }]}>
-            <View style={[styles.explorerHeader, { borderBottomColor: colors.border }]}>
-              <Text style={[styles.explorerTitle, { color: colors.textMuted }]}>EXPLORER</Text>
-              <TouchableOpacity testID="new-project-btn" onPress={() => setShowNewProject(true)}>
-                <Ionicons name="add-circle-outline" size={18} color={colors.textMuted} />
-              </TouchableOpacity>
-            </View>
-            {projects.length > 1 && (
-              <ScrollView horizontal style={styles.projectTabs}>
-                {projects.map(p => (
-                  <TouchableOpacity
-                    key={p.id}
-                    testID={`project-tab-${p.name}`}
-                    style={[styles.projectTab, p.id === activeProject?.id && { backgroundColor: colors.surfaceHighlight, borderColor: colors.primary }]}
-                    onPress={() => { setActiveProject(p); loadFiles(p.id); setOpenFiles([]); setActiveFile(null); }}
-                  >
-                    <Text style={[styles.projectTabText, { color: p.id === activeProject?.id ? colors.text : colors.textMuted }]} numberOfLines={1}>{p.name}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            )}
-            <ScrollView style={styles.flex1}>
-              {renderFileTree()}
-            </ScrollView>
-          </View>
-        )}
-
-        {/* Editor Area */}
-        <View style={styles.flex1}>
-          {/* File Tabs */}
-          {openFiles.length > 0 && (
-            <ScrollView horizontal style={[styles.fileTabs, { backgroundColor: colors.surface, borderBottomColor: colors.border }]} showsHorizontalScrollIndicator={false}>
-              {openFiles.map(f => (
-                <TouchableOpacity
-                  key={f.id}
-                  testID={`open-tab-${f.name}`}
-                  style={[styles.fileTab, { borderBottomColor: activeFile?.id === f.id ? colors.primary : 'transparent', backgroundColor: activeFile?.id === f.id ? colors.background : colors.surface }]}
-                  onPress={() => { setActiveFile(f); setEditorContent(f.content); setHasUnsaved(false); }}
-                >
-                  <Text style={[styles.fileTabText, { color: activeFile?.id === f.id ? colors.text : colors.textMuted }]} numberOfLines={1}>{f.name}</Text>
-                  <TouchableOpacity testID={`close-tab-${f.name}`} onPress={() => closeFile(f.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                    <Ionicons name="close" size={14} color={colors.textMuted} />
-                  </TouchableOpacity>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          )}
-
-          {/* Code Editor */}
-          {activeFile ? (
-            <View style={styles.flex1}>
-              <View style={[styles.editorInfo, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-                <Text style={[styles.editorInfoText, { color: colors.textMuted }]}>{activeFile.path}</Text>
-                <Text style={[styles.editorInfoLang, { color: colors.primary }]}>{activeFile.language}</Text>
-              </View>
-              <ScrollView style={styles.flex1}>
-                <ScrollView horizontal>
-                  <View style={styles.editorRow}>
-                    <View style={[styles.gutter, { backgroundColor: colors.surface }]}>
-                      {renderLineNumbers()}
-                    </View>
-                    <View style={styles.codeArea}>
-                      {/* Syntax highlighted view */}
-                      <View style={[styles.syntaxOverlay, { paddingTop: Platform.OS === 'ios' ? 8 : 8 }]}>
-                        {editorContent.split('\n').map((line, i) => (
-                          <View key={i} style={styles.syntaxLine}>
-                            {renderSyntaxLine(line, activeFile.language)}
-                          </View>
-                        ))}
-                      </View>
-                      {/* Invisible TextInput for editing */}
-                      <TextInput
-                        testID="code-editor-input"
-                        style={[styles.codeInput, { color: 'transparent', minWidth: SCREEN_WIDTH - 60 }]}
-                        value={editorContent}
-                        onChangeText={(t) => { setEditorContent(t); setHasUnsaved(true); }}
-                        multiline
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        spellCheck={false}
-                        textAlignVertical="top"
-                      />
-                    </View>
-                  </View>
-                </ScrollView>
-              </ScrollView>
-            </View>
-          ) : (
-            <View style={styles.emptyEditor}>
-              <Ionicons name="code-slash" size={64} color={colors.surfaceHighlight} />
-              <Text style={[styles.emptyText, { color: colors.textMuted }]}>Open a file to start editing</Text>
-              <Text style={[styles.emptyHint, { color: colors.surfaceHighlight }]}>Use the explorer to browse files</Text>
-            </View>
-          )}
-
-          {/* Terminal */}
-          {showTerminal && (
-            <View style={[styles.terminal, { backgroundColor: colors.terminalBg, borderTopColor: colors.border }]}>
-              <View style={[styles.terminalHeader, { borderBottomColor: colors.border }]}>
-                <Text style={[styles.terminalTitle, { color: colors.textMuted }]}>TERMINAL</Text>
-                <TouchableOpacity testID="close-terminal-btn" onPress={() => setShowTerminal(false)}>
-                  <Ionicons name="close" size={16} color={colors.textMuted} />
-                </TouchableOpacity>
-              </View>
-              <ScrollView style={styles.terminalScroll}>
-                {terminalOutput.map((line, i) => (
-                  <Text key={i} style={[styles.terminalText, { color: colors.terminalText }]}>{line}</Text>
-                ))}
-              </ScrollView>
-            </View>
-          )}
-        </View>
-      </View>
-    </View>
-  );
-
-  // ==================== AGENT TAB ====================
-
-  const renderAgent = () => (
-    <KeyboardAvoidingView style={styles.flex1} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={90}>
-      <View style={[styles.flex1, { backgroundColor: colors.background }]}>
-        {/* Agent Header */}
-        <View style={[styles.agentHeader, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-          <View>
-            <Text style={[styles.agentTitle, { color: colors.text }]}>AI Agent</Text>
-            <Text style={[styles.agentSubtitle, { color: colors.textMuted }]}>
-              {activeFile ? `Context: ${activeFile.name}` : 'No file context'}
-            </Text>
-          </View>
-          <TouchableOpacity testID="model-picker-btn" onPress={() => setShowModelPicker(true)} style={[styles.modelBadge, { backgroundColor: getModelColor(selectedModel.provider) + '20', borderColor: getModelColor(selectedModel.provider) }]}>
-            <View style={[styles.modelDot, { backgroundColor: getModelColor(selectedModel.provider) }]} />
-            <Text style={[styles.modelBadgeText, { color: getModelColor(selectedModel.provider) }]}>{selectedModel.name}</Text>
-            <Ionicons name="chevron-down" size={14} color={getModelColor(selectedModel.provider)} />
-          </TouchableOpacity>
-        </View>
-
-        {/* Messages */}
-        <ScrollView style={styles.flex1} contentContainerStyle={styles.chatContainer}>
-          {chatMessages.length === 0 && (
-            <View style={styles.chatEmpty}>
-              <Ionicons name="sparkles" size={48} color={colors.surfaceHighlight} />
-              <Text style={[styles.chatEmptyText, { color: colors.textMuted }]}>Ask anything about your code</Text>
-              <View style={styles.chatSuggestions}>
-                {['Explain this code', 'Find bugs', 'Add tests', 'Refactor'].map(s => (
-                  <TouchableOpacity key={s} testID={`suggestion-${s}`} style={[styles.suggestion, { backgroundColor: colors.surfaceHighlight, borderColor: colors.border }]}
-                    onPress={() => { setChatInput(s); }}>
-                    <Text style={[styles.suggestionText, { color: colors.text }]}>{s}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
-          {chatMessages.map(msg => (
-            <View key={msg.id} style={[styles.chatBubble, msg.role === 'user' ? styles.userBubble : styles.aiBubble, { backgroundColor: msg.role === 'user' ? colors.primary : colors.surface, borderColor: msg.role === 'user' ? colors.primary : colors.border }]}>
-              {msg.role === 'assistant' && (
-                <View style={styles.bubbleHeader}>
-                  <View style={[styles.modelDotSm, { backgroundColor: getModelColor(msg.model_provider) }]} />
-                  <Text style={[styles.bubbleModel, { color: colors.textMuted }]}>{msg.model_name || 'AI'}</Text>
-                </View>
-              )}
-              <Text style={[styles.chatText, { color: msg.role === 'user' ? '#fff' : colors.text }]} selectable>{msg.content}</Text>
-            </View>
-          ))}
-          {chatLoading && (
-            <View style={[styles.chatBubble, styles.aiBubble, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <ActivityIndicator size="small" color={colors.primary} />
-              <Text style={[styles.thinkingText, { color: colors.textMuted }]}>Thinking...</Text>
-            </View>
-          )}
-        </ScrollView>
-
-        {/* Chat Input */}
-        <View style={[styles.chatInputBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
-          <TextInput
-            testID="chat-input"
-            style={[styles.chatInputField, { backgroundColor: colors.surfaceHighlight, color: colors.text }]}
-            placeholder="Ask the AI agent..."
-            placeholderTextColor={colors.textMuted}
-            value={chatInput}
-            onChangeText={setChatInput}
-            multiline
-            maxLength={4000}
-          />
-          <TouchableOpacity testID="send-chat-btn" onPress={sendMessage} style={[styles.sendBtn, { backgroundColor: chatInput.trim() ? colors.primary : colors.surfaceHighlight }]} disabled={!chatInput.trim() || chatLoading}>
-            <Ionicons name="send" size={18} color={chatInput.trim() ? '#fff' : colors.textMuted} />
-          </TouchableOpacity>
-        </View>
-      </View>
-    </KeyboardAvoidingView>
-  );
-
-  // ==================== MANAGER TAB ====================
-
-  const renderManager = () => (
-    <View style={[styles.flex1, { backgroundColor: colors.background }]}>
-      <View style={[styles.managerHeader, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <View>
-          <Text style={[styles.managerTitle, { color: colors.text }]}>Manager</Text>
-          <Text style={[styles.managerSubtitle, { color: colors.textMuted }]}>Orchestrate AI agents</Text>
-        </View>
-        <TouchableOpacity testID="new-agent-btn" onPress={() => setShowNewAgent(true)} style={[styles.newAgentBtn, { backgroundColor: colors.primary }]}>
-          <Ionicons name="add" size={20} color="#fff" />
-          <Text style={styles.newAgentBtnText}>New Agent</Text>
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView style={styles.flex1} contentContainerStyle={styles.managerContent}>
-        {agents.length === 0 ? (
-          <View style={styles.emptyManager}>
-            <Ionicons name="git-branch-outline" size={48} color={colors.surfaceHighlight} />
-            <Text style={[styles.emptyManagerText, { color: colors.textMuted }]}>No agents spawned yet</Text>
-            <Text style={[styles.emptyManagerHint, { color: colors.surfaceHighlight }]}>Create an agent to automate coding tasks</Text>
-          </View>
-        ) : (
-          agents.map(agent => (
-            <View key={agent.id} style={[styles.agentCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.agentCardHeader}>
-                <View style={styles.agentCardInfo}>
-                  <View style={[styles.statusDot, {
-                    backgroundColor: agent.status === 'completed' ? colors.accent : agent.status === 'running' ? colors.warning : agent.status === 'error' ? colors.error : colors.textMuted
-                  }]} />
-                  <Text style={[styles.agentCardName, { color: colors.text }]}>{agent.name}</Text>
-                </View>
-                <Text style={[styles.agentStatus, { color: colors.textMuted }]}>{agent.status}</Text>
-              </View>
-              <Text style={[styles.agentTask, { color: colors.textMuted }]} numberOfLines={2}>{agent.task}</Text>
-              {agent.status === 'running' && (
-                <View style={[styles.progressBar, { backgroundColor: colors.surfaceHighlight }]}>
-                  <View style={[styles.progressFill, { width: `${agent.progress}%`, backgroundColor: colors.primary }]} />
-                </View>
-              )}
-              {agent.output ? (
-                <View style={[styles.agentOutput, { backgroundColor: colors.background, borderColor: colors.border }]}>
-                  <Text style={[styles.agentOutputText, { color: colors.text }]} numberOfLines={6}>{agent.output}</Text>
-                </View>
-              ) : null}
-              <View style={styles.agentCardActions}>
-                {(agent.status === 'idle' || agent.status === 'error') && (
-                  <TouchableOpacity testID={`run-agent-${agent.id}`} onPress={() => executeAgent(agent.id)} style={[styles.agentActionBtn, { backgroundColor: colors.accent }]}>
-                    <Ionicons name="play" size={14} color="#fff" />
-                    <Text style={styles.agentActionText}>Run</Text>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity testID={`delete-agent-${agent.id}`} onPress={async () => { await api.deleteAgent(agent.id); setAgents(agents.filter(a => a.id !== agent.id)); }} style={[styles.agentActionBtn, { backgroundColor: colors.error + '20' }]}>
-                  <Ionicons name="trash-outline" size={14} color={colors.error} />
-                </TouchableOpacity>
-              </View>
-            </View>
-          ))
-        )}
-      </ScrollView>
-    </View>
-  );
-
-  // ==================== SETTINGS TAB ====================
-
-  const renderSettings = () => (
-    <View style={[styles.flex1, { backgroundColor: colors.background }]}>
-      <View style={[styles.settingsHeader, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <Text style={[styles.settingsTitle, { color: colors.text }]}>Settings</Text>
-      </View>
-      <ScrollView contentContainerStyle={styles.settingsContent}>
-        {/* Theme */}
-        <View style={[styles.settingCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.settingLabel, { color: colors.text }]}>Appearance</Text>
-          <TouchableOpacity testID="theme-toggle-btn" style={[styles.themeToggle, { backgroundColor: colors.surfaceHighlight }]} onPress={toggleTheme}>
-            <View style={[styles.themeOption, mode === 'dark' && { backgroundColor: colors.primary }]}>
-              <Ionicons name="moon" size={16} color={mode === 'dark' ? '#fff' : colors.textMuted} />
-              <Text style={[styles.themeOptionText, { color: mode === 'dark' ? '#fff' : colors.textMuted }]}>Dark</Text>
-            </View>
-            <View style={[styles.themeOption, mode === 'light' && { backgroundColor: colors.primary }]}>
-              <Ionicons name="sunny" size={16} color={mode === 'light' ? '#fff' : colors.textMuted} />
-              <Text style={[styles.themeOptionText, { color: mode === 'light' ? '#fff' : colors.textMuted }]}>Light</Text>
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* Model */}
-        <View style={[styles.settingCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.settingLabel, { color: colors.text }]}>Default AI Model</Text>
-          {MODELS.map(m => (
-            <TouchableOpacity key={m.provider} testID={`model-option-${m.provider}`}
-              style={[styles.modelOption, { borderColor: selectedModel.provider === m.provider ? m.color : colors.border, backgroundColor: selectedModel.provider === m.provider ? m.color + '15' : 'transparent' }]}
-              onPress={() => setSelectedModel(m)}>
-              <View style={[styles.modelDot, { backgroundColor: m.color }]} />
-              <View style={styles.flex1}>
-                <Text style={[styles.modelName, { color: colors.text }]}>{m.name}</Text>
-                <Text style={[styles.modelId, { color: colors.textMuted }]}>{m.model}</Text>
-              </View>
-              {selectedModel.provider === m.provider && <Ionicons name="checkmark-circle" size={20} color={m.color} />}
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* Editor */}
-        <View style={[styles.settingCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.settingLabel, { color: colors.text }]}>Editor</Text>
-          <View style={styles.settingRow}>
-            <Text style={[styles.settingRowLabel, { color: colors.textMuted }]}>Font Size</Text>
-            <Text style={[styles.settingRowValue, { color: colors.text }]}>14px</Text>
-          </View>
-          <View style={styles.settingRow}>
-            <Text style={[styles.settingRowLabel, { color: colors.textMuted }]}>Tab Size</Text>
-            <Text style={[styles.settingRowValue, { color: colors.text }]}>2 spaces</Text>
-          </View>
-          <View style={styles.settingRow}>
-            <Text style={[styles.settingRowLabel, { color: colors.textMuted }]}>Word Wrap</Text>
-            <Text style={[styles.settingRowValue, { color: colors.text }]}>On</Text>
-          </View>
-        </View>
-
-        {/* About */}
-        <View style={[styles.settingCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.settingLabel, { color: colors.text }]}>About</Text>
-          <Text style={[styles.aboutText, { color: colors.textMuted }]}>Antigravity IDE Clone v1.0</Text>
-          <Text style={[styles.aboutText, { color: colors.textMuted }]}>AI-powered mobile code editor</Text>
-          <Text style={[styles.aboutText, { color: colors.surfaceHighlight }]}>Built with Expo + FastAPI</Text>
-        </View>
-      </ScrollView>
-    </View>
-  );
-
-  // ==================== MODALS ====================
-
-  const renderModals = () => (
-    <>
-      {/* Model Picker */}
-      <Modal visible={showModelPicker} transparent animationType="fade">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowModelPicker(false)}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>Select AI Model</Text>
-            {MODELS.map(m => (
-              <TouchableOpacity key={m.provider} testID={`modal-model-${m.provider}`}
-                style={[styles.modalModelOption, { borderColor: selectedModel.provider === m.provider ? m.color : colors.border }]}
-                onPress={() => { setSelectedModel(m); setShowModelPicker(false); }}>
-                <View style={[styles.modelDot, { backgroundColor: m.color }]} />
-                <View style={styles.flex1}>
-                  <Text style={[styles.modelName, { color: colors.text }]}>{m.name}</Text>
-                  <Text style={[styles.modelId, { color: colors.textMuted }]}>{m.model}</Text>
-                </View>
-                {selectedModel.provider === m.provider && <Ionicons name="checkmark" size={20} color={m.color} />}
-              </TouchableOpacity>
-            ))}
-          </View>
-        </TouchableOpacity>
-      </Modal>
-
-      {/* New File */}
-      <Modal visible={showNewFile} transparent animationType="fade">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowNewFile(false)}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>New File</Text>
-            <TextInput testID="new-file-input" style={[styles.modalInput, { backgroundColor: colors.surfaceHighlight, color: colors.text, borderColor: colors.border }]}
-              placeholder="filename.js" placeholderTextColor={colors.textMuted} value={newFileName} onChangeText={setNewFileName} autoFocus />
-            <TouchableOpacity testID="create-file-confirm-btn" style={[styles.modalBtn, { backgroundColor: colors.primary }]} onPress={createNewFile}>
-              <Text style={styles.modalBtnText}>Create</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
-
-      {/* New Project */}
-      <Modal visible={showNewProject} transparent animationType="fade">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowNewProject(false)}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>New Project</Text>
-            <TextInput testID="new-project-input" style={[styles.modalInput, { backgroundColor: colors.surfaceHighlight, color: colors.text, borderColor: colors.border }]}
-              placeholder="Project name" placeholderTextColor={colors.textMuted} value={newProjectName} onChangeText={setNewProjectName} autoFocus />
-            <TouchableOpacity testID="create-project-confirm-btn" style={[styles.modalBtn, { backgroundColor: colors.primary }]} onPress={createNewProject}>
-              <Text style={styles.modalBtnText}>Create</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
-
-      {/* New Agent */}
-      <Modal visible={showNewAgent} transparent animationType="fade">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowNewAgent(false)}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>Spawn New Agent</Text>
-            <TextInput testID="new-agent-name-input" style={[styles.modalInput, { backgroundColor: colors.surfaceHighlight, color: colors.text, borderColor: colors.border }]}
-              placeholder="Agent name" placeholderTextColor={colors.textMuted} value={newAgentName} onChangeText={setNewAgentName} />
-            <TextInput testID="new-agent-task-input" style={[styles.modalInput, styles.modalTextArea, { backgroundColor: colors.surfaceHighlight, color: colors.text, borderColor: colors.border }]}
-              placeholder="Describe the task..." placeholderTextColor={colors.textMuted} value={newAgentTask} onChangeText={setNewAgentTask} multiline />
-            <TouchableOpacity testID="create-agent-confirm-btn" style={[styles.modalBtn, { backgroundColor: colors.primary }]} onPress={createNewAgent}>
-              <Text style={styles.modalBtnText}>Create Agent</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
-    </>
-  );
-
-  // ==================== MAIN RENDER ====================
-
   if (loading) {
     return (
-      <SafeAreaView style={[styles.flex1, { backgroundColor: colors.background }]}>
-        <View style={styles.loadingView}>
+      <SafeAreaView style={[s.flex1, { backgroundColor: colors.background }]}>
+        <View style={s.loadingView}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={[styles.loadingText, { color: colors.textMuted }]}>Loading Antigravity...</Text>
+          <Text style={[s.loadingText, { color: colors.textMuted }]}>Loading Antigravity...</Text>
         </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={[styles.flex1, { backgroundColor: colors.background }]} testID="main-container">
-      <View style={styles.flex1}>
-        {activeTab === 'editor' && renderEditor()}
-        {activeTab === 'agent' && renderAgent()}
-        {activeTab === 'manager' && renderManager()}
-        {activeTab === 'settings' && renderSettings()}
+    <SafeAreaView style={[s.flex1, { backgroundColor: colors.background }]} testID="main-container">
+      <View style={s.flex1}>
+        {/* Editor Tab */}
+        {activeTab === 'editor' && (
+          <View style={s.flex1}>
+            <View style={s.editorLayout}>
+              {/* File Explorer */}
+              {showExplorer && (
+                <View style={[s.explorer, { backgroundColor: colors.surface, borderRightColor: colors.border }]}>
+                  <View style={[s.explorerHeader, { borderBottomColor: colors.border }]}>
+                    <Text style={[s.explorerTitle, { color: colors.textMuted }]}>EXPLORER</Text>
+                    <View style={s.explorerActions}>
+                      <TouchableOpacity testID="new-project-btn" onPress={() => setShowNewProject(true)}>
+                        <Ionicons name="add-circle-outline" size={16} color={colors.textMuted} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                  {projects.length > 1 && (
+                    <ScrollView horizontal style={s.projectTabs} showsHorizontalScrollIndicator={false}>
+                      {projects.map(p => (
+                        <TouchableOpacity key={p.id} testID={`project-tab-${p.name}`}
+                          style={[s.projectTab, p.id === activeProject?.id && { backgroundColor: colors.surfaceHighlight, borderColor: colors.primary }]}
+                          onPress={() => { setActiveProject(p); loadFiles(p.id); setOpenFiles([]); setActiveFile(null); }}>
+                          <Text style={[s.projectTabText, { color: p.id === activeProject?.id ? colors.text : colors.textMuted }]} numberOfLines={1}>{p.name}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  )}
+                  <ScrollView style={s.flex1}>{renderFileTree()}</ScrollView>
+                </View>
+              )}
+              {/* Editor */}
+              <View style={s.flex1}>
+                <CodeEditorView
+                  activeFile={activeFile}
+                  editorContent={editorContent}
+                  onContentChange={(t) => { setEditorContent(t); setHasUnsaved(true); }}
+                  hasUnsaved={hasUnsaved}
+                  onSave={saveFile}
+                  openFiles={openFiles}
+                  onSelectFile={selectOpenFile}
+                  onCloseFile={closeFile}
+                  onToggleExplorer={() => setShowExplorer(!showExplorer)}
+                  onToggleTerminal={() => setShowTerminal(!showTerminal)}
+                  onNewFile={() => setShowNewFile(true)}
+                  onRunCode={runCode}
+                  onOpenSearch={() => setSearchVisible(!searchVisible)}
+                  onOpenPalette={() => setShowPalette(true)}
+                  projectName={activeProject?.name || 'Antigravity'}
+                  searchQuery={searchQuery}
+                  onSearchQueryChange={setSearchQuery}
+                  searchVisible={searchVisible}
+                  onToggleSearch={() => setSearchVisible(!searchVisible)}
+                  replaceText={replaceText}
+                  onReplaceTextChange={setReplaceText}
+                  onReplaceOne={replaceOne}
+                  onReplaceAll={replaceAll}
+                  searchMatchCount={searchMatchCount}
+                />
+              </View>
+            </View>
+            {/* Terminal */}
+            {showTerminal && (
+              <View style={[s.terminal, { backgroundColor: colors.terminalBg, borderTopColor: colors.border }]}>
+                <View style={[s.terminalHeader, { borderBottomColor: colors.border }]}>
+                  <View style={s.terminalHeaderLeft}>
+                    <View style={[s.terminalDot, { backgroundColor: colors.error }]} />
+                    <View style={[s.terminalDot, { backgroundColor: colors.warning }]} />
+                    <View style={[s.terminalDot, { backgroundColor: colors.accent }]} />
+                    <Text style={[s.terminalTitle, { color: colors.textMuted }]}>TERMINAL</Text>
+                  </View>
+                  <TouchableOpacity testID="close-terminal-btn" onPress={() => setShowTerminal(false)}>
+                    <Ionicons name="close" size={16} color={colors.textMuted} />
+                  </TouchableOpacity>
+                </View>
+                <ScrollView style={s.terminalScroll}>
+                  {terminalOutput.map((line, i) => (
+                    <Text key={i} style={[s.terminalText, { color: line.includes('Error') || line.includes('error') ? colors.error : line.includes('✓') ? colors.accent : colors.terminalText }]}>{line}</Text>
+                  ))}
+                </ScrollView>
+                <View style={[s.terminalInputRow, { borderTopColor: colors.border }]}>
+                  <Text style={[s.terminalPrompt, { color: colors.accent }]}>$</Text>
+                  <TextInput testID="terminal-input"
+                    style={[s.terminalInputField, { color: colors.terminalText }]}
+                    placeholder="Type command..." placeholderTextColor={colors.textMuted}
+                    value={terminalInput} onChangeText={setTerminalInput}
+                    onSubmitEditing={handleTerminalCommand}
+                    returnKeyType="send" autoCapitalize="none" autoCorrect={false} />
+                </View>
+              </View>
+            )}
+          </View>
+        )}
+
+        {activeTab === 'agent' && (
+          <AgentChatView
+            messages={chatMessages} input={chatInput} onInputChange={setChatInput}
+            onSend={sendMessage} loading={chatLoading} selectedModel={selectedModel}
+            onModelPress={() => setShowModelPicker(true)}
+            activeFileName={activeFile?.name || null}
+            onApplyCode={applyCodeToEditor}
+            onClearChat={clearChatHistory}
+          />
+        )}
+
+        {activeTab === 'manager' && (
+          <ManagerView
+            agents={agents} artifacts={artifacts}
+            onCreateAgent={createAgent} onRunAgent={runAgent}
+            onDeleteAgent={deleteAgent} onAddComment={addComment}
+            selectedModel={selectedModel} loading={managerLoading}
+          />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsView selectedModel={selectedModel} onSelectModel={setSelectedModel} />
+        )}
       </View>
 
       {/* Bottom Tab Bar */}
-      <View style={[styles.tabBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+      <View style={[s.tabBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
         {([
           { key: 'editor' as TabType, icon: 'code-slash' as const, label: 'Editor' },
           { key: 'agent' as TabType, icon: 'sparkles-outline' as const, label: 'Agent' },
           { key: 'manager' as TabType, icon: 'git-branch-outline' as const, label: 'Manager' },
           { key: 'settings' as TabType, icon: 'settings-outline' as const, label: 'Settings' },
         ]).map(tab => (
-          <TouchableOpacity
-            key={tab.key}
-            testID={`tab-${tab.key}`}
-            style={styles.tabItem}
-            onPress={() => setActiveTab(tab.key)}
-          >
+          <TouchableOpacity key={tab.key} testID={`tab-${tab.key}`} style={s.tabItem} onPress={() => setActiveTab(tab.key)}>
             <Ionicons name={tab.icon} size={22} color={activeTab === tab.key ? colors.primary : colors.textMuted} />
-            <Text style={[styles.tabLabel, { color: activeTab === tab.key ? colors.primary : colors.textMuted }]}>{tab.label}</Text>
+            <Text style={[s.tabLabel, { color: activeTab === tab.key ? colors.primary : colors.textMuted }]}>{tab.label}</Text>
           </TouchableOpacity>
         ))}
       </View>
 
-      {renderModals()}
+      {/* Modals */}
+      <CommandPalette visible={showPalette} onClose={() => setShowPalette(false)}
+        files={files} onOpenFile={openFile} onAction={handlePaletteAction} />
+
+      {/* Model Picker */}
+      <Modal visible={showModelPicker} transparent animationType="fade">
+        <TouchableOpacity style={s.modalOverlay} activeOpacity={1} onPress={() => setShowModelPicker(false)}>
+          <View style={[s.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[s.modalTitle, { color: colors.text }]}>Select AI Model</Text>
+            {MODELS.map(m => (
+              <TouchableOpacity key={m.provider} testID={`modal-model-${m.provider}`}
+                style={[s.modalModelOpt, { borderColor: selectedModel.provider === m.provider ? m.color : colors.border, backgroundColor: selectedModel.provider === m.provider ? m.color + '10' : 'transparent' }]}
+                onPress={() => { setSelectedModel(m); setShowModelPicker(false); }}>
+                <View style={[s.modelDot, { backgroundColor: m.color }]} />
+                <View style={s.flex1}>
+                  <Text style={[s.modelName, { color: colors.text }]}>{m.name}</Text>
+                  <Text style={[s.modelId, { color: colors.textMuted }]}>{m.model}</Text>
+                </View>
+                {selectedModel.provider === m.provider && <Ionicons name="checkmark-circle" size={20} color={m.color} />}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* New File Modal */}
+      <Modal visible={showNewFile} transparent animationType="fade">
+        <TouchableOpacity style={s.modalOverlay} activeOpacity={1} onPress={() => setShowNewFile(false)}>
+          <View style={[s.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[s.modalTitle, { color: colors.text }]}>New File</Text>
+            <TextInput testID="new-file-input" style={[s.modalInput, { backgroundColor: colors.surfaceHighlight, color: colors.text, borderColor: colors.border }]}
+              placeholder="filename.js" placeholderTextColor={colors.textMuted} value={newFileName} onChangeText={setNewFileName} autoFocus />
+            <TouchableOpacity testID="create-file-confirm-btn" style={[s.modalBtn, { backgroundColor: colors.primary }]} onPress={createNewFile}>
+              <Text style={s.modalBtnText}>Create</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* New Project Modal */}
+      <Modal visible={showNewProject} transparent animationType="fade">
+        <TouchableOpacity style={s.modalOverlay} activeOpacity={1} onPress={() => setShowNewProject(false)}>
+          <View style={[s.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[s.modalTitle, { color: colors.text }]}>New Project</Text>
+            <TextInput testID="new-project-input" style={[s.modalInput, { backgroundColor: colors.surfaceHighlight, color: colors.text, borderColor: colors.border }]}
+              placeholder="Project name" placeholderTextColor={colors.textMuted} value={newProjectName} onChangeText={setNewProjectName} autoFocus />
+            <TouchableOpacity testID="create-project-confirm-btn" style={[s.modalBtn, { backgroundColor: colors.primary }]} onPress={createNewProject}>
+              <Text style={s.modalBtnText}>Create Project</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const s = StyleSheet.create({
   flex1: { flex: 1 },
   loadingView: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16 },
   loadingText: { fontSize: 16, marginTop: 8 },
 
-  // Top Bar
-  topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 8, borderBottomWidth: 1 },
-  topBarBtn: { padding: 8, minWidth: 40, alignItems: 'center' },
-  topBarTitle: { flex: 1, fontSize: 16, fontWeight: '600', marginHorizontal: 4 },
-  topBarRight: { flexDirection: 'row', alignItems: 'center' },
+  editorLayout: { flex: 1, flexDirection: 'row' },
 
   // Explorer
-  explorerPanel: { position: 'absolute', top: 0, left: 0, bottom: 0, width: 260, zIndex: 10, borderRightWidth: 1 },
-  explorerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12, borderBottomWidth: 1 },
-  explorerTitle: { fontSize: 11, fontWeight: '700', letterSpacing: 1 },
-  projectTabs: { maxHeight: 36, paddingHorizontal: 8, paddingTop: 8 },
-  projectTab: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 4, borderWidth: 1, borderColor: 'transparent', marginRight: 6 },
-  projectTabText: { fontSize: 12 },
-  fileItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 12, gap: 8 },
-  fileName: { fontSize: 13, flex: 1 },
-
-  // File Tabs
-  fileTabs: { maxHeight: 36, borderBottomWidth: 1 },
-  fileTab: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, gap: 6, borderBottomWidth: 2 },
-  fileTabText: { fontSize: 12 },
-
-  // Editor
-  editorInfo: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 4, borderBottomWidth: 1 },
-  editorInfoText: { fontSize: 11 },
-  editorInfoLang: { fontSize: 11, fontWeight: '600' },
-  editorRow: { flexDirection: 'row', minHeight: 300 },
-  gutter: { width: 40, alignItems: 'flex-end', paddingRight: 8, paddingTop: 8 },
-  lineNumber: { fontSize: 12, lineHeight: 20, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
-  codeArea: { flex: 1, position: 'relative', minWidth: 300 },
-  syntaxOverlay: { position: 'absolute', top: 0, left: 0, right: 0, padding: 8 },
-  syntaxLine: { lineHeight: 20, minHeight: 20 },
-  codeInput: { fontSize: 14, lineHeight: 20, padding: 8, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', textAlignVertical: 'top', minHeight: 300 },
-  emptyEditor: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12 },
-  emptyText: { fontSize: 16, fontWeight: '500' },
-  emptyHint: { fontSize: 13 },
+  explorer: { width: 240, borderRightWidth: 1 },
+  explorerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderBottomWidth: 1 },
+  explorerTitle: { fontSize: 10, fontWeight: '700', letterSpacing: 1 },
+  explorerActions: { flexDirection: 'row', gap: 8 },
+  projectTabs: { maxHeight: 32, paddingHorizontal: 6, paddingVertical: 4 },
+  projectTab: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 4, borderWidth: 1, borderColor: 'transparent', marginRight: 4 },
+  projectTabText: { fontSize: 11 },
+  fileItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingHorizontal: 10, gap: 7 },
+  fileName: { fontSize: 12, flex: 1 },
 
   // Terminal
-  terminal: { height: 160, borderTopWidth: 1 },
-  terminalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1 },
-  terminalTitle: { fontSize: 11, fontWeight: '700', letterSpacing: 1 },
+  terminal: { height: 180, borderTopWidth: 1 },
+  terminalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderBottomWidth: 1 },
+  terminalHeaderLeft: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  terminalDot: { width: 10, height: 10, borderRadius: 5 },
+  terminalTitle: { fontSize: 10, fontWeight: '700', letterSpacing: 1, marginLeft: 6 },
   terminalScroll: { flex: 1, padding: 8 },
   terminalText: { fontSize: 12, lineHeight: 18, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
-
-  // Agent / Chat
-  agentHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1 },
-  agentTitle: { fontSize: 20, fontWeight: '700' },
-  agentSubtitle: { fontSize: 12, marginTop: 2 },
-  modelBadge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20, borderWidth: 1, gap: 6 },
-  modelDot: { width: 8, height: 8, borderRadius: 4 },
-  modelDotSm: { width: 6, height: 6, borderRadius: 3 },
-  modelBadgeText: { fontSize: 12, fontWeight: '600' },
-  chatContainer: { padding: 16, gap: 12, paddingBottom: 8 },
-  chatEmpty: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 80, gap: 12 },
-  chatEmptyText: { fontSize: 16, marginTop: 8 },
-  chatSuggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16, justifyContent: 'center', paddingHorizontal: 20 },
-  suggestion: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
-  suggestionText: { fontSize: 13 },
-  chatBubble: { padding: 12, borderRadius: 12, borderWidth: 1, maxWidth: '85%' },
-  userBubble: { alignSelf: 'flex-end', borderBottomRightRadius: 4 },
-  aiBubble: { alignSelf: 'flex-start', borderBottomLeftRadius: 4 },
-  bubbleHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
-  bubbleModel: { fontSize: 11, fontWeight: '600' },
-  chatText: { fontSize: 14, lineHeight: 20 },
-  thinkingText: { fontSize: 13, marginLeft: 8 },
-  chatInputBar: { flexDirection: 'row', alignItems: 'flex-end', padding: 8, gap: 8, borderTopWidth: 1 },
-  chatInputField: { flex: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10, fontSize: 14, maxHeight: 100, minHeight: 40 },
-  sendBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
-
-  // Manager
-  managerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1 },
-  managerTitle: { fontSize: 20, fontWeight: '700' },
-  managerSubtitle: { fontSize: 12, marginTop: 2 },
-  newAgentBtn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, gap: 6 },
-  newAgentBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
-  managerContent: { padding: 16, gap: 12 },
-  emptyManager: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 100, gap: 12 },
-  emptyManagerText: { fontSize: 16, fontWeight: '500' },
-  emptyManagerHint: { fontSize: 13 },
-  agentCard: { borderRadius: 12, padding: 16, borderWidth: 1, gap: 10 },
-  agentCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  agentCardInfo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  statusDot: { width: 8, height: 8, borderRadius: 4 },
-  agentCardName: { fontSize: 16, fontWeight: '600' },
-  agentStatus: { fontSize: 12, textTransform: 'capitalize' },
-  agentTask: { fontSize: 13 },
-  progressBar: { height: 4, borderRadius: 2, overflow: 'hidden' },
-  progressFill: { height: '100%', borderRadius: 2 },
-  agentOutput: { borderRadius: 8, padding: 10, borderWidth: 1, maxHeight: 120 },
-  agentOutputText: { fontSize: 12, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', lineHeight: 16 },
-  agentCardActions: { flexDirection: 'row', gap: 8, justifyContent: 'flex-end' },
-  agentActionBtn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, gap: 4 },
-  agentActionText: { color: '#fff', fontSize: 13, fontWeight: '600' },
-
-  // Settings
-  settingsHeader: { padding: 16, borderBottomWidth: 1 },
-  settingsTitle: { fontSize: 20, fontWeight: '700' },
-  settingsContent: { padding: 16, gap: 16 },
-  settingCard: { borderRadius: 12, padding: 16, borderWidth: 1, gap: 12 },
-  settingLabel: { fontSize: 14, fontWeight: '700', marginBottom: 4 },
-  themeToggle: { flexDirection: 'row', borderRadius: 8, overflow: 'hidden' },
-  themeOption: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10, gap: 6, borderRadius: 8 },
-  themeOptionText: { fontSize: 14, fontWeight: '500' },
-  modelOption: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 8, borderWidth: 1, gap: 10 },
-  modelName: { fontSize: 14, fontWeight: '600' },
-  modelId: { fontSize: 11, marginTop: 1 },
-  settingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 },
-  settingRowLabel: { fontSize: 14 },
-  settingRowValue: { fontSize: 14, fontWeight: '500' },
-  aboutText: { fontSize: 13 },
+  terminalInputRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 4, borderTopWidth: 1, gap: 6 },
+  terminalPrompt: { fontSize: 13, fontWeight: '700', fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
+  terminalInputField: { flex: 1, height: 30, fontSize: 12, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
 
   // Tab Bar
   tabBar: { flexDirection: 'row', borderTopWidth: 1, paddingBottom: Platform.OS === 'ios' ? 0 : 4 },
   tabItem: { flex: 1, alignItems: 'center', paddingVertical: 8, gap: 2 },
   tabLabel: { fontSize: 10, fontWeight: '500' },
 
-  // Modal
+  // Modals
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', padding: 24 },
-  modalContent: { width: '100%', maxWidth: 360, borderRadius: 16, padding: 20, borderWidth: 1, gap: 12 },
-  modalTitle: { fontSize: 18, fontWeight: '700' },
-  modalInput: { height: 48, borderRadius: 8, paddingHorizontal: 12, fontSize: 14, borderWidth: 1 },
-  modalTextArea: { height: 100, textAlignVertical: 'top', paddingVertical: 10 },
-  modalBtn: { height: 48, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
-  modalBtnText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  modalModelOption: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 10, borderWidth: 1.5, gap: 10 },
+  modalContent: { width: '100%', maxWidth: 360, borderRadius: 14, padding: 18, borderWidth: 1, gap: 12 },
+  modalTitle: { fontSize: 17, fontWeight: '700' },
+  modalInput: { height: 44, borderRadius: 8, paddingHorizontal: 12, fontSize: 14, borderWidth: 1 },
+  modalBtn: { height: 44, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
+  modalBtnText: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  modalModelOpt: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 10, borderWidth: 1.5, gap: 10 },
+  modelDot: { width: 8, height: 8, borderRadius: 4 },
+  modelName: { fontSize: 14, fontWeight: '600' },
+  modelId: { fontSize: 11 },
 });
